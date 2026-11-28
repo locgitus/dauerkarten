@@ -3,7 +3,8 @@
 Web-App für unsere BVB-Dauerkarten: Wer nimmt bei welchem Heimspiel welche Karte, was ist geplant, was wurde genutzt, was ist bezahlt.
 
 - **Spielplan automatisch** von OpenLigaDB (Bundesliga, DFB-Pokal, Champions League – nur Heimspiele). Nicht terminierte Spieltage werden als „Termin offen“ angezeigt und aktualisieren sich, sobald die DFL die Anstoßzeiten festlegt („neu terminiert“).
-- **Karten:** Stefan R., Stefan W., Stefan W. 63 (Geld an Stefan W.), Bernd, Beppo, SOPA-Card (Geld an Stefan R.). Bei Bedarf pro Spiel zuschaltbar: J.P. (Geld an Stefan W.) und bis zu zwei Zusatzkarten.
+- **Karten:** Stefan R., Stefan W., Stefan W. 63 (nutzt standardmäßig Ole, sonst Geld an Stefan W.), Bernd, Beppo, SOPA-Card (Geld an Stefan R.). Bei Bedarf pro Spiel zuschaltbar: J.P. (Geld an Stefan W.) und bis zu zwei Zusatzkarten.
+- **Feste Gäste** in der Auswahl: Ole, Lea, Malte, Janne, Tessa, Lotta (weitere über „Gast eintragen …“).
 - **Punkt hinter dem Namen:** gelb = eingetragen, aber noch nicht abgesprochen · grün = bestätigt. Antippen schaltet um.
 - **€-Kästchen = bezahlt.** Erscheint nur, wenn jemand anderes als der Geldempfänger die Karte nimmt.
 - **Übersicht:** Nutzungszähler pro Karte (Ziel 14 von 17 Bundesliga-Heimspielen), wer wie oft da war, offene Zahlungen.
