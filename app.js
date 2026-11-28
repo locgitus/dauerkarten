@@ -17,28 +17,28 @@ const DEMO = !CFG.supabaseUrl || !CFG.supabaseKey;
 const PEOPLE = ["Stefan R.", "Stefan W.", "Bernd", "Beppo"];
 // payee = an wen das Geld geht, wenn jemand anderes die Karte nimmt
 const CARDS = [
-  { id: "stefan_r", label: "Stefan R.", owner: "Stefan R.", payee: "Stefan R.", counts: true },
-  { id: "stefan_w", label: "Stefan W.", owner: "Stefan W.", payee: "Stefan W.", counts: true },
-  { id: "bernd",    label: "Bernd",     owner: "Bernd",     payee: "Bernd",     counts: true },
-  { id: "beppo",    label: "Beppo",     owner: "Beppo",     payee: "Beppo",     counts: true },
-  { id: "sopa",     label: "SOPA-Card", owner: null, payee: "Stefan R.", counts: true, note: "Geld an Stefan R." },
-  { id: "stefan_w63", label: "Stefan W. 63", owner: null, payee: "Stefan W.", counts: true, note: "Geld an Stefan W." },
-  { id: "extra",    label: "J.P.",      owner: null, payee: "Stefan W.", counts: false, optional: true, note: "Geld an Stefan W." },
-  // Zusatzkarten: nur bei Bedarf, Geldempfänger wird pro Spiel gewählt
-  { id: "zusatz1",  label: "Zusatzkarte 1", short: "Zusatz 1", owner: null, payee: null, counts: false, optional: true, zusatz: true, note: "Geld an: pro Spiel" },
-  { id: "zusatz2",  label: "Zusatzkarte 2", short: "Zusatz 2", owner: null, payee: null, counts: false, optional: true, zusatz: true, note: "Geld an: pro Spiel" }
+  { id: "stefan_r",   label: "Stefan R.",    owner: "Stefan R.", payee: "Stefan R.", counts: true },
+  { id: "stefan_w",   label: "Stefan W.",    owner: "Stefan W.", payee: "Stefan W.", counts: true },
+  { id: "stefan_w63", label: "Stefan W. 63", owner: null,        payee: "Stefan W.", counts: true },
+  { id: "bernd",      label: "Bernd",        owner: "Bernd",     payee: "Bernd",     counts: true },
+  { id: "beppo",      label: "Beppo",        owner: "Beppo",     payee: "Beppo",     counts: true },
+  { id: "sopa",       label: "SOPA-Card",    owner: null,        payee: "Stefan R.", counts: true },
+  // optionale Karten: nur sichtbar, wenn für ein Spiel zugeschaltet
+  { id: "extra",      label: "J.P.",         owner: null,        payee: "Stefan W.", counts: false, optional: true },
+  { id: "zusatz1",    label: "Zusatzkarte 1", short: "Zusatz 1", owner: null, payee: null, counts: false, optional: true, zusatz: true },
+  { id: "zusatz2",    label: "Zusatzkarte 2", short: "Zusatz 2", owner: null, payee: null, counts: false, optional: true, zusatz: true }
 ];
 const CARD = Object.fromEntries(CARDS.map(c => [c.id, c]));
 const ZUSATZ = CARDS.filter(c => c.zusatz);
-// an wen das Geld geht: fest je Karte, bei Zusatzkarten pro Spiel gespeichert
-const payeeOf = (a, c) => c.zusatz ? (a?.payee || null) : c.payee;
+// €-Kästchen: bei festen Karten, wenn jemand anderes als der Geldempfänger geht; bei Zusatzkarten immer, sobald jemand eingetragen ist
+const needsPay = (a, c) => !!a?.person && (c.zusatz || a.person !== c.payee);
 const COMP = { BL: "Bundesliga", DFB: "DFB-Pokal", CL: "Champions League", SONST: "Sonstiges" };
 const COMP_SHORT = { BL: "Bundesliga", DFB: "Pokal", CL: "CL", SONST: "Sonstiges" };
 
 const state = {
   matches: [], asg: new Map(), meta: {},
   tab: "next", person: null, season: null,
-  open: new Set(), closed: new Set(), guestEdit: null, payeeEdit: null, syncing: false
+  open: new Set(), closed: new Set(), guestEdit: null, rmSure: null, syncing: false
 };
 let store;
 
@@ -364,39 +364,30 @@ function slotParts(m, c, past) {
   if (per) {
     const t = a.confirmed ? `${per}: bestätigt – antippen für „noch nicht abgesprochen“` : `${per}: noch nicht abgesprochen – antippen zum Bestätigen`;
     dot = `<button type="button" class="dot ${a.confirmed ? "ok" : "tent"}" data-k="${esc(k)}" data-toggle="confirmed" title="${esc(t)}" aria-label="${esc(t)}" aria-pressed="${a.confirmed ? "true" : "false"}"><i></i></button>`;
-    const pe = payeeOf(a, c);
-    if (pe && per !== pe) pay = payHTML(k, a, c);
+    if (needsPay(a, c)) pay = payHTML(k, a, c);
   }
   const hit = state.person && per === state.person ? " hit" : "";
   return { ctrl, dot, pay, hit, per };
 }
 
 function payHTML(k, a, c) {
-  const pe = payeeOf(a, c);
-  const t = a.paid ? `Bezahlt an ${pe} – antippen zum Zurücksetzen` : `Noch nicht bezahlt an ${pe} – antippen, wenn bezahlt`;
+  const to = c.zusatz ? "" : ` an ${c.payee}`;
+  const t = a.paid ? `Bezahlt${to} – antippen zum Zurücksetzen` : `Noch nicht bezahlt${to} – antippen, wenn bezahlt`;
   return `<button type="button" class="pay${a.paid ? " paid" : ""}" data-k="${esc(k)}" data-toggle="paid" title="${esc(t)}" aria-label="${esc(t)}" aria-pressed="${a.paid ? "true" : "false"}"><b>€</b><i></i></button>`;
 }
 
-// Auswahl „Geld an …“ für Zusatzkarten
-function payeeCtrl(m, c) {
-  const k = key(m.id, c.id), cur = asgOf(m.id, c.id)?.payee || "";
-  if (state.payeeEdit === k)
-    return `<input class="payee-in" data-k="${esc(k)}" type="text" placeholder="Geld an (Name)" enterkeyhint="done" autocomplete="off">`;
-  const names = [...PEOPLE]; if (cur && !names.includes(cur)) names.push(cur);
-  const opts = [`<option value="">Geld an: offen</option>`,
-    ...names.map(n => `<option value="${esc(n)}"${n === cur ? " selected" : ""}>Geld an ${esc(n)}</option>`),
-    `<option value="__other">Andere Person …</option>`];
-  return `<select class="payee${cur ? " set" : ""}" data-k="${esc(k)}" aria-label="${esc(c.label)}: an wen geht das Geld">${opts.join("")}</select>`;
+// Entfernen-Knopf für optionale Karten (J.P., Zusatz). Mit eingetragener Person: zweimal tippen.
+function rmHTML(m, c, asLink) {
+  const k = key(m.id, c.id), sure = state.rmSure === k;
+  const t = sure ? `${c.label} wirklich entfernen? Nochmal tippen` : `${c.label} für dieses Spiel entfernen`;
+  const txt = asLink ? (sure ? "wirklich entfernen?" : "entfernen") : (sure ? "?" : "×");
+  return `<button type="button" class="${asLink ? "rm-link" : "rm"}${sure ? " sure" : ""}" data-act="rmextra" data-id="${esc(m.id)}" data-card="${esc(c.id)}" title="${esc(t)}" aria-label="${esc(t)}">${txt}</button>`;
 }
 
-const rmHTML = (m, c) => `<button type="button" class="rm" data-act="rmextra" data-id="${esc(m.id)}" data-card="${esc(c.id)}" title="${esc(c.label)} entfernen" aria-label="${esc(c.label)} entfernen">×</button>`;
-
 function slotHTML(m, c, past) {
-  const { ctrl, dot, pay, hit, per } = slotParts(m, c, past);
-  const note = c.zusatz ? "" : (c.note ? `<small>${esc(c.note)}</small>` : "");
-  const mark = c.optional && !per ? rmHTML(m, c) : dot;
-  const extra = c.zusatz ? `<div class="payee-row">${payeeCtrl(m, c)}</div>` : "";
-  return `<div class="slot${hit}${c.zusatz ? " zusatz" : ""}"><div class="lbl">${esc(c.label)}${note}</div>${ctrl}${mark}${pay}${extra}</div>`;
+  const { ctrl, dot, pay, hit } = slotParts(m, c, past);
+  const rm = c.optional ? rmHTML(m, c, true) : "";
+  return `<div class="slot${hit}"><div class="lbl">${esc(c.label)}${rm}</div>${ctrl}${dot}${pay}</div>`;
 }
 
 function legendHTML() {
@@ -407,9 +398,9 @@ function legendHTML() {
 const wide = window.matchMedia("(min-width: 1360px)");
 
 function matrixHTML(list, past) {
-  // Zusatzkarten-Spalten nur zeigen, wenn sie in dieser Liste vorkommen
-  const cols = CARDS.filter(c => !c.zusatz || list.some(m => state.asg.has(key(m.id, c.id))));
-  const head = cols.map(c => `<th scope="col">${esc(c.short || c.label)}${c.note ? `<small>${esc(c.note)}</small>` : ""}</th>`).join("");
+  // optionale Spalten (J.P., Zusatz) nur zeigen, wenn sie in dieser Liste vorkommen
+  const cols = CARDS.filter(c => !c.optional || list.some(m => state.asg.has(key(m.id, c.id))));
+  const head = cols.map(c => `<th scope="col">${esc(c.short || c.label)}</th>`).join("");
   let rows = "", lastMonth = "";
   for (const m of list) {
     const iso = kickoffOf(m), p = berlinParts(iso), conf = isConfirmed(m);
@@ -421,22 +412,20 @@ function matrixHTML(list, past) {
     let wd = WD[p.dow], time = `${pad(p.h)}:${pad(p.mi)}`;
     if (!conf) { time = "offen"; if (p.dow === 6) wd = "Fr–So"; else if (p.dow === 2 || p.dow === 3) wd = "Di/Mi"; }
     const cells = cols.map(c => {
-      if (c.optional && !state.asg.has(key(m.id, c.id))) {
-        if (c.zusatz) return `<td class="cell"></td>`;
-        return `<td class="cell"><button type="button" class="add-extra" data-act="extra" data-id="${esc(m.id)}" data-card="${esc(c.id)}" title="${esc(c.label)} für dieses Spiel freischalten" aria-label="${esc(c.label)} freischalten">＋</button></td>`;
-      }
-      const { ctrl, dot, pay, hit, per } = slotParts(m, c, past);
-      const tail = c.optional && !per ? rmHTML(m, c) : dot;
-      const main = c.zusatz ? `<div class="cellstack">${ctrl}${payeeCtrl(m, c)}</div>` : ctrl;
-      return `<td class="cell${hit}"><div class="cellbox">${main}<span class="marks">${tail}${pay}</span></div></td>`;
+      if (c.optional && !state.asg.has(key(m.id, c.id))) return `<td class="cell"></td>`;
+      const { ctrl, dot, pay, hit } = slotParts(m, c, past);
+      const rm = c.optional ? rmHTML(m, c, false) : "";
+      return `<td class="cell${hit}"><div class="cellbox${c.optional ? " opt" : ""}">${ctrl}<span class="marks">${dot}${pay}</span>${rm}</div></td>`;
     }).join("");
     const ownEmpty = CARDS.some(c => c.owner && !personOf(m.id, c.id));
     const nz = nextZusatz(m.id);
+    const addOpt = CARDS.filter(c => c.optional && !c.zusatz && !state.asg.has(key(m.id, c.id)))
+      .map(c => `<button type="button" class="mini" data-act="extra" data-id="${esc(m.id)}" data-card="${esc(c.id)}" title="${esc(c.label)} für dieses Spiel zuschalten">＋ ${esc(c.label)}</button>`).join("");
     rows += `<tr class="mrow${recentChange(m) ? " changed" : ""}">
       <td class="mwhen"><span class="mwd">${wd}</span><span class="mdate">${pad(p.d)}.${pad(p.m)}.</span><span class="mtime${conf ? "" : " open"}">${time}</span></td>
       <td class="mgame"><div class="mopp">${esc(m.opponent)}</div>${metaHTML(m)}</td>
       ${cells}
-      <td class="macts">${ownEmpty ? `<button type="button" class="mini" data-act="own" data-id="${esc(m.id)}" title="Jeder seine eigene Karte (nur leere Felder)">Eigene</button>` : ""}${nz ? `<button type="button" class="mini" data-act="extra" data-id="${esc(m.id)}" data-card="${esc(nz.id)}" title="Zusatzkarte für dieses Spiel hinzufügen">＋ Zusatz</button>` : ""}<button type="button" class="edit" data-act="edit" data-id="${esc(m.id)}" aria-label="Spiel bearbeiten" title="Spiel bearbeiten">✎</button></td>
+      <td class="macts">${ownEmpty ? `<button type="button" class="mini" data-act="own" data-id="${esc(m.id)}" title="Jeder seine eigene Karte (nur leere Felder)">Eigene</button>` : ""}${addOpt}${nz ? `<button type="button" class="mini" data-act="extra" data-id="${esc(m.id)}" data-card="${esc(nz.id)}" title="Zusatzkarte für dieses Spiel hinzufügen">＋ Zusatz</button>` : ""}<button type="button" class="edit" data-act="edit" data-id="${esc(m.id)}" aria-label="Spiel bearbeiten" title="Spiel bearbeiten">✎</button></td>
     </tr>`;
   }
   return `<div class="matrix-wrap"><table class="matrix${past ? " is-past" : ""}">
@@ -452,7 +441,7 @@ function matchHTML(m, i, past) {
   const ownEmpty = CARDS.some(c => c.owner && !personOf(m.id, c.id));
   const actions = [];
   if (ownEmpty) actions.push(`<button type="button" class="btn ghost" data-act="own" data-id="${esc(m.id)}">Eigene Karten eintragen</button>`);
-  // optionale Karten (J.P.) zuschalten; entfernt wird über das × im leeren Slot
+  // optionale Karten (J.P.) zuschalten; entfernt wird über „entfernen“ am Slot
   for (const c of CARDS.filter(c => c.optional && !c.zusatz && !state.asg.has(key(m.id, c.id))))
     actions.push(`<button type="button" class="btn ghost" data-act="extra" data-id="${esc(m.id)}" data-card="${esc(c.id)}">＋ ${esc(c.label)}</button>`);
   const nz = nextZusatz(m.id);
@@ -530,14 +519,13 @@ function renderStats() {
   const open = [];
   for (const m of ms) for (const c of cardsOf(m)) {
     const a = asgOf(m.id, c.id);
-    const pe = payeeOf(a, c);
-    if (a?.person && pe && a.person !== pe && !a.paid) open.push({ m, c, a });
+    if (needsPay(a, c) && !a.paid) open.push({ m, c, a });
   }
   html += `</section><section><h2 class="section-title">Noch nicht bezahlt</h2>`;
   if (!open.length) html += `<p class="empty" style="padding:16px">Alles bezahlt.</p>`;
   for (const { m, c, a } of open) {
     const p = berlinParts(kickoffOf(m)), k = key(m.id, c.id);
-    html += `<div class="open-pay"><div><b>${esc(a.person)}</b> → ${esc(payeeOf(a, c))}<small>${WD[p.dow]} ${ddmm(p)} ${esc(m.opponent)} · ${c.owner ? "Karte " : ""}${esc(c.label)}</small></div>
+    html += `<div class="open-pay"><div><b>${esc(a.person)}</b>${c.zusatz ? "" : ` → ${esc(c.payee)}`}<small>${WD[p.dow]} ${ddmm(p)} ${esc(m.opponent)} · ${c.owner ? "Karte " : ""}${esc(c.label)}</small></div>
       ${payHTML(k, a, c)}</div>`;
   }
   return html + "</section></div>";
@@ -557,7 +545,7 @@ function render() {
   $("#view").innerHTML = state.tab === "stats" ? renderStats() : renderList(state.tab === "past");
   const ls = state.meta.last_sync;
   $("#sync-info").textContent = ls ? `Spielplan zuletzt abgeglichen: ${new Intl.DateTimeFormat("de-DE", { timeZone: TZ, dateStyle: "short", timeStyle: "short" }).format(new Date(ls))}` : "Spielplan noch nicht abgeglichen";
-  const g = document.querySelector("input.guest, input.payee-in"); if (g) g.focus();
+  const g = document.querySelector("input.guest"); if (g) g.focus();
 }
 
 /* ---------- Änderungen speichern ---------- */
@@ -573,7 +561,6 @@ async function saveAssignment(k, person) {
     }
     const same = cur && cur.person === person;
     const row = { match_id: mid, card, person, paid: same ? !!cur.paid : false, confirmed: same ? !!cur.confirmed : false, updated_at: nowISO() };
-    if (CARD[card]?.zusatz) row.payee = cur?.payee ?? null;
     state.asg.set(k, row); render();
     await store.upsertAssignment(row);
   } catch (e) { failed(e); }
@@ -590,24 +577,23 @@ async function fillOwn(mid) {
   rows.forEach(r => state.asg.set(key(mid, r.card), r)); render();
   try { for (const r of rows) await store.upsertAssignment(r); } catch (e) { failed(e); }
 }
-async function setPayee(k, payee) {
-  const cur = state.asg.get(k); if (!cur) return;
-  payee = payee ? payee.trim() : null;
-  const row = { ...cur, payee, paid: cur.payee === payee ? !!cur.paid : false, updated_at: nowISO() };
-  state.asg.set(k, row); render();
-  try { await store.upsertAssignment(row); } catch (e) { failed(e); }
-}
 async function addExtra(mid, card) {
   const c = CARD[card]; if (!c?.optional || state.asg.has(key(mid, card))) return;
   state.open.add(mid);
   const row = { match_id: mid, card, person: null, paid: false, confirmed: false, updated_at: nowISO() };
-  if (c.zusatz) row.payee = null;
   state.asg.set(key(mid, card), row); render();
   try { await store.upsertAssignment(row); } catch (e) { failed(e); }
 }
 async function removeExtra(mid, card) {
   if (!CARD[card]?.optional) return;
-  state.asg.delete(key(mid, card)); render();
+  const k = key(mid, card);
+  if (personOf(mid, card) && state.rmSure !== k) {
+    state.rmSure = k; render();
+    clearTimeout(removeExtra.t); removeExtra.t = setTimeout(() => { if (state.rmSure === k) { state.rmSure = null; render(); } }, 4000);
+    return;
+  }
+  state.rmSure = null;
+  state.asg.delete(k); render();
   try { await store.deleteAssignment(mid, card); } catch (e) { failed(e); }
 }
 async function failed(e) {
@@ -701,10 +687,6 @@ function bind() {
       if (t.value === "__guest") { state.guestEdit = t.dataset.k; state.open.add(t.dataset.k.split("|")[0]); render(); }
       else saveAssignment(t.dataset.k, t.value);
     }
-    if (t.matches("select.payee")) {
-      if (t.value === "__other") { state.payeeEdit = t.dataset.k; state.open.add(t.dataset.k.split("|")[0]); render(); }
-      else setPayee(t.dataset.k, t.value);
-    }
   });
   $("#view").addEventListener("keydown", e => {
     const t = e.target;
@@ -712,20 +694,12 @@ function bind() {
       if (e.key === "Enter") { e.preventDefault(); t.blur(); }
       if (e.key === "Escape") { state.guestEdit = null; render(); }
     }
-    if (t.matches("input.payee-in")) {
-      if (e.key === "Enter") { e.preventDefault(); t.blur(); }
-      if (e.key === "Escape") { state.payeeEdit = null; render(); }
-    }
   });
   $("#view").addEventListener("focusout", e => {
     const t = e.target;
     if (t.matches("input.guest")) {
       const k = t.dataset.k, v = t.value.trim(); state.guestEdit = null;
       if (v) saveAssignment(k, v); else render();
-    }
-    if (t.matches("input.payee-in")) {
-      const k = t.dataset.k, v = t.value.trim(); state.payeeEdit = null;
-      if (v) setPayee(k, v); else render();
     }
   });
   $("#view").addEventListener("click", e => {
