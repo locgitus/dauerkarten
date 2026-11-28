@@ -15,11 +15,13 @@ const TZ = "Europe/Berlin";
 const DEMO = !CFG.supabaseUrl || !CFG.supabaseKey;
 
 const PEOPLE = ["Stefan R.", "Stefan W.", "Bernd", "Beppo"];
+// feste Gäste: stehen immer oben in der Gäste-Auswahl (Ole nutzt standardmäßig „Stefan W. 63“)
+const DEFAULT_GUESTS = ["Ole", "Lea", "Malte", "Janne", "Tessa", "Lotta"];
 // payee = an wen das Geld geht, wenn jemand anderes die Karte nimmt
 const CARDS = [
   { id: "stefan_r",   label: "Stefan R.",    owner: "Stefan R.", payee: "Stefan R.", counts: true },
   { id: "stefan_w",   label: "Stefan W.",    owner: "Stefan W.", payee: "Stefan W.", counts: true },
-  { id: "stefan_w63", label: "Stefan W. 63", owner: null,        payee: "Stefan W.", counts: true },
+  { id: "stefan_w63", label: "Stefan W. 63", owner: "Ole",       payee: "Stefan W.", counts: true },
   { id: "bernd",      label: "Bernd",        owner: "Bernd",     payee: "Bernd",     counts: true },
   { id: "beppo",      label: "Beppo",        owner: "Beppo",     payee: "Beppo",     counts: true },
   { id: "sopa",       label: "SOPA-Card",    owner: null,        payee: "Stefan R.", counts: true },
@@ -31,7 +33,7 @@ const CARDS = [
 const CARD = Object.fromEntries(CARDS.map(c => [c.id, c]));
 const ZUSATZ = CARDS.filter(c => c.zusatz);
 // €-Kästchen: bei festen Karten, wenn jemand anderes als der Geldempfänger geht; bei Zusatzkarten immer, sobald jemand eingetragen ist
-const needsPay = (a, c) => !!a?.person && (c.zusatz || a.person !== c.payee);
+const needsPay = (a, c) => !!a?.person && (c.zusatz || (a.person !== c.payee && a.person !== c.owner));
 const COMP = { BL: "Bundesliga", DFB: "DFB-Pokal", CL: "Champions League", SONST: "Sonstiges" };
 const COMP_SHORT = { BL: "Bundesliga", DFB: "Pokal", CL: "CL", SONST: "Sonstiges" };
 
@@ -98,8 +100,8 @@ function cardsOf(m) {
 const nextZusatz = mid => ZUSATZ.find(c => !state.asg.has(key(mid, c.id))) || null;
 function guestNames() {
   const s = new Set();
-  for (const a of state.asg.values()) if (a.person && !PEOPLE.includes(a.person)) s.add(a.person);
-  return [...s].sort((a, b) => a.localeCompare(b, "de"));
+  for (const a of state.asg.values()) if (a.person && !PEOPLE.includes(a.person) && !DEFAULT_GUESTS.includes(a.person)) s.add(a.person);
+  return [...DEFAULT_GUESTS, ...[...s].sort((a, b) => a.localeCompare(b, "de"))];
 }
 
 /* ---------- Speicher: Supabase ---------- */
