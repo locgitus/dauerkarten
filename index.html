@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#111111">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Dauerkarten">
+<meta name="robots" content="noindex, nofollow">
+<title>Dauerkarten</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<!-- Login -->
+<section id="login" class="login" hidden>
+  <div class="login-box">
+    <div class="login-mark" aria-hidden="true"><span></span><span></span><span></span></div>
+    <h1>Dauerkarten</h1>
+    <p>Gemeinsames Passwort der Gruppe eingeben.</p>
+    <form id="login-form" autocomplete="on">
+      <label for="pw" class="sr">Passwort</label>
+      <input id="pw" type="password" autocomplete="current-password" placeholder="Passwort" required>
+      <button type="submit" class="btn primary">Anmelden</button>
+      <p id="login-err" class="err" role="alert"></p>
+    </form>
+  </div>
+</section>
+
+<!-- App -->
+<div id="app" hidden>
+  <header class="top">
+    <div class="top-inner">
+      <div class="brand">
+        <h1>Dauerkarten</h1>
+        <select id="season" aria-label="Saison"></select>
+      </div>
+      <div class="top-actions">
+        <button id="btn-add" class="icon-btn" type="button" aria-label="Spiel manuell hinzufügen" title="Spiel hinzufügen">＋</button>
+        <button id="btn-menu" class="icon-btn" type="button" aria-label="Menü" aria-expanded="false" title="Menü">⋯</button>
+      </div>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-tab="next" aria-selected="true">Kommende</button>
+      <button role="tab" data-tab="past" aria-selected="false">Vergangene</button>
+      <button role="tab" data-tab="stats" aria-selected="false">Übersicht</button>
+    </nav>
+    <div id="menu" class="menu" hidden>
+      <button type="button" id="btn-sync">Spielplan jetzt abgleichen</button>
+      <button type="button" id="btn-logout">Abmelden</button>
+      <p id="sync-info" class="muted"></p>
+    </div>
+  </header>
+
+  <div id="demo-banner" class="demo" hidden>Demo-Modus: Daten werden nur in diesem Browser gespeichert. Für den gemeinsamen Betrieb Supabase in <code>config.js</code> eintragen.</div>
+
+  <main class="wrap">
+    <div id="filter" class="chips" role="group" aria-label="Nach Person filtern"></div>
+    <div id="view"></div>
+  </main>
+</div>
+
+<!-- Dialog -->
+<div id="modal" class="modal" hidden>
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <h2 id="modal-title"></h2>
+    <form id="modal-form"></form>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
