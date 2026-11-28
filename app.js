@@ -16,7 +16,7 @@ const DEMO = !CFG.supabaseUrl || !CFG.supabaseKey;
 
 const PEOPLE = ["Stefan R.", "Stefan W.", "Bernd", "Beppo"];
 // feste Gäste: stehen immer oben in der Gäste-Auswahl (Ole nutzt standardmäßig „Stefan W. 63“)
-const DEFAULT_GUESTS = ["Ole", "Lea", "Malte", "Janne", "Tessa", "Lotta"];
+const DEFAULT_GUESTS = ["Ole", "Lea", "Malte", "Janne", "Tessa", "Lotta", "Merle"];
 // payee = an wen das Geld geht, wenn jemand anderes die Karte nimmt
 const CARDS = [
   { id: "stefan_r",   label: "Stefan R.",    owner: "Stefan R.", payee: "Stefan R.", counts: true },
