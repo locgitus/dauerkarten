@@ -127,6 +127,10 @@ button,input,select{font:inherit;color:inherit}
 .dot.none i{visibility:hidden}
 .rm{width:44px;height:44px;border:0;background:none;color:var(--muted);font-size:20px;cursor:pointer}
 .row-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+/* Zusatzkarten: Zeile „Geld an …“ unter der Personenauswahl */
+.slot .payee-row{grid-column:2 / -1;margin-top:-2px}
+.slot select.payee,.slot input.payee-in{min-height:36px;font-size:14px;color:var(--muted)}
+.slot select.payee.set{color:var(--ink);background:var(--card);border-color:var(--line);font-weight:500}
 .row-actions .btn{min-height:38px;font-size:14px;padding:0 12px;font-weight:500}
 
 /* Eingeklappt */
@@ -252,6 +256,10 @@ table.tbl{width:100%;border-collapse:collapse;font-size:15px;background:var(--ca
   .cell .pay b{font-size:12px}
   .cell .pay i{width:15px;height:15px;font-size:11px}
   .cell .rm{width:30px;height:38px;font-size:18px}
+  .cellstack{display:grid;gap:3px}
+  .cell select.payee,.cell input.payee-in{min-height:30px;font-size:13px;color:var(--muted)}
+  .cell select.payee.set{color:var(--ink);background:var(--card);font-weight:500}
+  .macts .mini+.mini{margin-left:4px}
   .add-extra{width:100%;min-height:38px;border:1px dashed var(--line);border-radius:8px;background:none;color:var(--muted);font-size:18px;cursor:pointer}
   .add-extra:hover{border-color:var(--muted);color:var(--ink)}
   .macts{white-space:nowrap;text-align:right;padding-right:10px!important}
@@ -260,7 +268,7 @@ table.tbl{width:100%;border-collapse:collapse;font-size:15px;background:var(--ca
   .mini:hover{background:var(--soft)}
   .is-past .mrow td{background:transparent}
 
-  .stat-grid{grid-template-columns:repeat(5,minmax(0,1fr))}
+  .stat-grid{grid-template-columns:repeat(6,minmax(0,1fr))}
 }
 @media(min-width:1360px) and (max-width:1499px){
   .cell{min-width:158px}

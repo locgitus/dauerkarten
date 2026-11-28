@@ -3,7 +3,7 @@
 Web-App für unsere BVB-Dauerkarten: Wer nimmt bei welchem Heimspiel welche Karte, was ist geplant, was wurde genutzt, was ist bezahlt.
 
 - **Spielplan automatisch** von OpenLigaDB (Bundesliga, DFB-Pokal, Champions League – nur Heimspiele). Nicht terminierte Spieltage werden als „Termin offen“ angezeigt und aktualisieren sich, sobald die DFL die Anstoßzeiten festlegt („neu terminiert“).
-- **Karten:** Stefan R., Stefan W., Bernd, Beppo, SOPA-Card (Geld an Stefan R.) und optional die 6. Karte (Geld an Stefan W.).
+- **Karten:** Stefan R., Stefan W., Bernd, Beppo, SOPA-Card (Geld an Stefan R.), Stefan W. 63 (Geld an Stefan W.), optional J.P. (Geld an Stefan W.) und bei Bedarf bis zu zwei Zusatzkarten, bei denen pro Spiel gewählt wird, an wen das Geld geht.
 - **Punkt hinter dem Namen:** gelb = eingetragen, aber noch nicht abgesprochen · grün = bestätigt. Antippen schaltet um.
 - **€-Kästchen = bezahlt.** Erscheint nur, wenn jemand anderes als der Geldempfänger die Karte nimmt.
 - **Übersicht:** Nutzungszähler pro Karte (Ziel 14 von 17 Bundesliga-Heimspielen), wer wie oft da war, offene Zahlungen.
@@ -65,7 +65,9 @@ Hinweis: GitHub schaltet zeitgesteuerte Workflows in öffentlichen Repositories 
 - **Kommende / Vergangene / Übersicht** oben umschalten. Die nächsten drei Spiele sind aufgeklappt, die anderen per Tippen.
 - Pro Karte im Auswahlfeld eintragen, wer sie nimmt. „Gast eintragen …“ für Leute außerhalb der Gruppe. Einträge lassen sich jederzeit ändern.
 - **„Eigene Karten eintragen“** setzt bei einem Spiel jeden auf seine eigene Karte (nur leere Felder).
-- **＋ 6. Karte** schaltet die optionale Karte für ein Spiel zu.
+- **＋ J.P.** schaltet die optionale Karte J.P. für ein Spiel zu.
+- **＋ Zusatzkarte** (am Rechner „＋ Zusatz“ rechts in der Zeile) fügt bis zu zwei weitere Karten hinzu. Darunter wird gewählt, an wen das Geld geht (Gruppe oder „Andere Person …“). Zusatzkarten zählen nicht im Nutzungszähler.
+- Eine leere optionale Karte (J.P., Zusatz) wird mit **×** wieder entfernt.
 - **Punkt** antippen: gelb (noch nicht abgesprochen) ↔ grün (bestätigt). Neue Einträge starten gelb; wechselt die Person, wird der Punkt wieder gelb und das €-Kästchen geleert.
 - **€-Kästchen** abhaken, sobald bezahlt ist.
 - Bei vergangenen Spielen bedeutet ein leeres Feld „nicht genutzt“ – das zählt beim Nutzungszähler.

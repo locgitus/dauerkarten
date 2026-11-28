@@ -18,15 +18,21 @@ create table if not exists public.matches (
 
 create table if not exists public.assignments (
   match_id   text not null references public.matches(id) on delete cascade,
-  card       text not null check (card in ('stefan_r','stefan_w','bernd','beppo','sopa','extra')),
+  card       text not null check (card in ('stefan_r','stefan_w','stefan_w63','bernd','beppo','sopa','extra','zusatz1','zusatz2')),
   person     text,                                 -- leer = offen / nicht genutzt
   paid       boolean not null default false,       -- € bezahlt (nur relevant, wenn nicht der Karteninhaber geht)
   confirmed  boolean not null default false,       -- grün = abgesprochen, gelb = noch nicht abgesprochen
+  payee      text,                                 -- nur Zusatzkarten: an wen das Geld geht
   updated_at timestamptz not null default now(),
   primary key (match_id, card)
 );
 -- falls die Tabelle schon aus einer früheren Version existiert:
 alter table public.assignments add column if not exists confirmed boolean not null default false;
+-- Erweiterung Nov. 2026: Karte „Stefan W. 63“, Zusatzkarten 1/2 mit eigenem Geldempfänger (löscht keine Daten)
+alter table public.assignments add column if not exists payee text;
+alter table public.assignments drop constraint if exists assignments_card_check;
+alter table public.assignments add constraint assignments_card_check
+  check (card in ('stefan_r','stefan_w','stefan_w63','bernd','beppo','sopa','extra','zusatz1','zusatz2'));
 
 create table if not exists public.meta (
   key   text primary key,
