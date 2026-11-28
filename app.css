@@ -275,3 +275,8 @@ table.tbl{width:100%;border-collapse:collapse;font-size:15px;background:var(--ca
   .cell select{font-size:14px;padding:0 4px}
   .mgame{min-width:140px}
 }
+
+/* Tabellenansicht: Seite darf breiter werden, damit alle Kartenspalten ohne Querscrollen passen */
+@media(min-width:1360px){
+  body:has(#view.is-matrix) :is(.top-inner,.tabs,.wrap){max-width:1900px}
+}
