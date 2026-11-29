@@ -89,6 +89,12 @@ const seasonLabel = s => `Saison ${s}/${String(s + 1).slice(2)}`;
 const kickoffOf = m => m.kickoff_manual || m.kickoff;
 const isConfirmed = m => !!m.kickoff_manual || !!m.confirmed;
 const isPast = m => Date.parse(kickoffOf(m)) + 2.5 * 3600e3 < Date.now();
+// Zählbeginn je Saison (Startjahr): Spiele davor gelten für alle festen Karten als genutzt,
+// weil die App erst mitten in der Saison 2026/27 eingeführt wurde. Neue Saisons zählen ab 0.
+const ZAEHLSTART = { 2026: "2026-11-28T00:00:00+01:00" };
+const preStart = m => !!ZAEHLSTART[m.season] && Date.parse(kickoffOf(m)) < Date.parse(ZAEHLSTART[m.season]);
+// Karte bei einem vergangenen Spiel genutzt? (eingetragen oder vor Zählbeginn)
+const usedOn = (m, c) => !!personOf(m.id, c.id) || (c.counts && preStart(m));
 const asgOf = (mid, card) => state.asg.get(key(mid, card));
 const personOf = (mid, card) => asgOf(mid, card)?.person || null;
 const recentChange = m => m.kickoff_changed_at && Date.now() - Date.parse(m.kickoff_changed_at) < 10 * 864e5;
@@ -335,14 +341,18 @@ function summaryHTML(m, past) {
   const set = cards.filter(c => personOf(m.id, c.id));
   const names = cards.map(c => {
     const per = personOf(m.id, c.id);
-    if (!per) return past ? `<span style="color:var(--red)">${esc(c.label)}: nicht genutzt</span>` : "";
+    if (!per) {
+      if (!past) return "";
+      return c.counts && preStart(m) ? `${esc(c.label)}: genutzt (vor Start)` : `<span style="color:var(--red)">${esc(c.label)}: nicht genutzt</span>`;
+    }
     const hit = state.person && per === state.person;
     const st = asgOf(m.id, c.id)?.confirmed ? "ok" : "tent";
     const n = `<i class="mini-dot ${st}" aria-hidden="true"></i><b${hit ? ' class="hit-name"' : ""}>${esc(per)}</b>`;
     return per === c.owner ? n : `${n} (${c.owner ? "Karte " : ""}${esc(c.label)})`;
   }).filter(Boolean);
   const head = past ? "" : `${set.length}/${cards.length} vergeben · `;
-  return `<div class="summary-names">${head}${names.join(" · ") || "noch niemand eingetragen"}</div>`;
+  const leer = past && preStart(m) ? "vor Zählbeginn – feste Karten als genutzt gewertet" : "noch niemand eingetragen";
+  return `<div class="summary-names">${head}${names.join(" · ") || leer}</div>`;
 }
 
 function slotParts(m, c, past) {
@@ -355,10 +365,11 @@ function slotParts(m, c, past) {
     const opt = n => `<option value="${esc(n)}"${n === per ? " selected" : ""}>${esc(n)}</option>`;
     const guests = guestNames();
     if (per && !PEOPLE.includes(per) && !guests.includes(per)) guests.push(per);
-    const opts = [`<option value="">${past ? "ungenutzt" : "– offen –"}</option>`,
+    const pre = past && c.counts && preStart(m);
+    const opts = [`<option value="">${pre ? "genutzt (vor Start)" : past ? "ungenutzt" : "– offen –"}</option>`,
       `<optgroup label="Gruppe">${PEOPLE.map(opt).join("")}</optgroup>`,
       `<optgroup label="Gäste">${guests.map(opt).join("")}<option value="__guest">Gast eintragen …</option></optgroup>`];
-    const cls = per ? "set" : (past ? "miss" : "");
+    const cls = per ? "set" : (past && !pre ? "miss" : "");
     ctrl = `<select class="person ${cls}" data-k="${esc(k)}" aria-label="${esc(c.label)}: wer nimmt die Karte">${opts.join("")}</select>`;
   }
   let dot = `<span class="dot none" aria-hidden="true"><i></i></span>`;
@@ -487,7 +498,7 @@ function renderStats() {
   const blPast = bl.filter(isPast), blFut = bl.filter(m => !isPast(m));
   let html = `<h2 class="section-title">Nutzung Bundesliga (Ziel ${goal} von 17)</h2><div class="stat-grid">`;
   for (const c of CARDS.filter(c => c.counts)) {
-    const used = blPast.filter(m => personOf(m.id, c.id)).length;
+    const used = blPast.filter(m => usedOn(m, c)).length;
     const missed = blPast.length - used;
     const planned = blFut.filter(m => personOf(m.id, c.id)).length;
     const remaining = blFut.length;
@@ -497,7 +508,7 @@ function renderStats() {
     else if (used + remaining < goal) { msg = `Ziel nicht mehr erreichbar – höchstens ${used + remaining} möglich.`; cls = "warn"; }
     else if (remaining - need <= 1) { msg = `Knapp: noch ${need} der ${remaining} restlichen Spiele nötig.`; cls = "warn"; }
     else msg = `Noch ${need} der ${remaining} restlichen Spiele nötig (${remaining - need} dürfen ausfallen).`;
-    const allUsed = ms.filter(m => isPast(m) && personOf(m.id, c.id)).length;
+    const allUsed = ms.filter(m => isPast(m) && usedOn(m, c)).length;
     html += `<div class="stat">
       <div class="stat-head"><h3>${c.owner ? "Karte " : ""}${esc(c.label)}</h3><div class="big">${used}<small> / ${goal}</small></div></div>
       <div class="bar" role="img" aria-label="${used} genutzt, ${planned} geplant"><span class="u" style="width:${(used / total * 100).toFixed(1)}%"></span><span class="p" style="width:${(planned / total * 100).toFixed(1)}%"></span><span class="goal" style="left:${(goal / total * 100).toFixed(1)}%"></span></div>
