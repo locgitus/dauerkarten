@@ -279,3 +279,16 @@ table.tbl{width:100%;border-collapse:collapse;font-size:15px;background:var(--ca
 @media(min-width:1360px){
   body:has(#view.is-matrix) :is(.top-inner,.tabs,.wrap){max-width:1900px}
 }
+
+/* Wer hat geändert: Kurzinfo am Eintrag, Auswahl „Wer bist du?“, Verlauf */
+.slot .lbl .by{display:block;margin-top:1px;font:500 11px/1.25 Barlow,sans-serif;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.who-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:6px}
+.who-grid .btn{width:100%}
+.hist-sec{margin-top:22px}
+.hist{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.hist li{display:grid;grid-template-columns:7.6em 1fr;gap:10px;padding:9px 12px;border-top:1px solid var(--line);font-size:14px;line-height:1.35}
+.hist li:first-child{border-top:0}
+.hist li.muted{display:block}
+.hist .when{color:var(--muted);font-size:12px;padding-top:2px;white-space:nowrap}
+.hist .what small{display:block;color:var(--muted);font-size:12px}
+.hist .who{color:var(--ink)}
