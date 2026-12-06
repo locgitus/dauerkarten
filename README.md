@@ -68,6 +68,7 @@ Hinweis: GitHub schaltet zeitgesteuerte Workflows in öffentlichen Repositories 
 - **„Eigene Karten eintragen“** setzt bei einem Spiel jeden auf seine eigene Karte (nur leere Felder).
 - **＋ J.P.** und **＋ Zusatzkarte** (am Rechner „＋ J.P.“ / „＋ Zusatz“ rechts in der Zeile) schalten die optionalen Karten für ein Spiel zu. Am Rechner erscheinen ihre Spalten nur, wenn sie irgendwo genutzt werden. Bei Zusatzkarten erscheint das €-Kästchen, sobald jemand eingetragen ist; sie zählen nicht im Nutzungszähler.
 - **Entfernen:** am Handy „entfernen“ unter dem Kartennamen, am Rechner **×** in der Zelle. Ist schon jemand eingetragen, fragt die App einmal nach (nochmal tippen).
+- **Wer hat was geändert:** Jedes Gerät fragt einmal „Wer bist du?“ (ändern über ⋯). Am Handy steht unter dem Kartennamen, wer zuletzt geändert hat und wann; am Rechner beim Überfahren der Zelle. Die **Übersicht** zeigt unten den **Verlauf** der letzten 60 Änderungen. Das beruht auf Vertrauen – die Auswahl ist kein Login.
 - **Punkt** antippen: gelb (noch nicht abgesprochen) ↔ grün (bestätigt). Neue Einträge starten gelb; wechselt die Person, wird der Punkt wieder gelb und das €-Kästchen geleert.
 - **€-Kästchen** abhaken, sobald bezahlt ist.
 - Bei vergangenen Spielen bedeutet ein leeres Feld „nicht genutzt“ – das zählt beim Nutzungszähler.
