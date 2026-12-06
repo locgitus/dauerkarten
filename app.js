@@ -40,8 +40,15 @@ const COMP_SHORT = { BL: "Bundesliga", DFB: "Pokal", CL: "CL", SONST: "Sonstiges
 const state = {
   matches: [], asg: new Map(), meta: {},
   tab: "next", person: null, season: null,
-  open: new Set(), closed: new Set(), guestEdit: null, rmSure: null, syncing: false
+  open: new Set(), closed: new Set(), guestEdit: null, rmSure: null, syncing: false,
+  me: (() => { try { return localStorage.getItem("dk-me") || null; } catch (e) { return null; } })()
 };
+function setMe(name) {
+  state.me = name || null;
+  try { name ? localStorage.setItem("dk-me", name) : localStorage.removeItem("dk-me"); } catch (e) { /* privat-Modus */ }
+  const b = document.getElementById("btn-me"); if (b) b.textContent = meLabel();
+}
+const meLabel = () => state.me ? `Ich bin ${state.me} – ändern` : "Wer bin ich? – auswählen";
 let store;
 
 /* ---------- Hilfsfunktionen ---------- */
@@ -78,6 +85,7 @@ const pad = n => String(n).padStart(2, "0");
 const WD = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 const MON = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
 const ddmm = p => `${pad(p.d)}.${pad(p.m)}.`;
+const stamp = iso => { const p = berlinParts(iso); return `${WD[p.dow]} ${ddmm(p)} ${pad(p.h)}:${pad(p.mi)}`; };
 function shiftDay(p, n) {
   const dt = new Date(Date.UTC(p.y, p.m - 1, p.d + n));
   return { y: dt.getUTCFullYear(), m: dt.getUTCMonth() + 1, d: dt.getUTCDate(), dow: dt.getUTCDay() };
@@ -123,7 +131,13 @@ function supabaseStore() {
   return {
     async init() {
       await loadScript(SUPABASE_JS);
-      sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true } });
+      // Name des Geräts geht als Kopfzeile mit; die Datenbank trägt ihn in updated_by und den Verlauf ein
+      const withMe = (url, opts = {}) => {
+        const h = new Headers(opts.headers || {});
+        if (state.me) h.set("x-dk-user", state.me);
+        return fetch(url, { ...opts, headers: h });
+      };
+      sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true }, global: { fetch: withMe } });
     },
     async session() { return (await sb.auth.getSession()).data.session; },
     async login(pw) { const { error } = await sb.auth.signInWithPassword({ email: CFG.loginEmail, password: pw }); if (error) throw error; },
@@ -139,7 +153,8 @@ function supabaseStore() {
     async deleteMatch(id) { check(await sb.from("matches").delete().eq("id", id)); },
     async upsertAssignment(row) { check(await sb.from("assignments").upsert(row, { onConflict: "match_id,card" })); },
     async deleteAssignment(mid, card) { check(await sb.from("assignments").delete().eq("match_id", mid).eq("card", card)); },
-    async setMeta(k, value) { check(await sb.from("meta").upsert({ key: k, value }, { onConflict: "key" })); }
+    async setMeta(k, value) { check(await sb.from("meta").upsert({ key: k, value }, { onConflict: "key" })); },
+    async loadHistory(n) { return check(await sb.from("history").select("*").order("at", { ascending: false }).limit(n)); }
   };
 }
 
@@ -148,6 +163,15 @@ function localStore() {
   const KEY = "dauerkarten-demo-v1";
   let db;
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { /* privat-Modus */ } };
+  // gleiche Regeln wie der Datenbank-Trigger: Personenwechsel zählt allein, sonst €/abgesprochen
+  const log = (o, n) => {
+    const r = n || o, add = (field, a, b) => (db.history ||= []).push({ id: Date.now() + Math.random(), at: nowISO(), by_name: state.me, match_id: r.match_id, card: r.card, field, old_value: a, new_value: b });
+    if (!o) { if (n.person) add("person", null, n.person); return; }
+    if (!n) { if (o.person) add("person", o.person, null); return; }
+    if ((o.person || null) !== (n.person || null)) return add("person", o.person || null, n.person || null);
+    if (!!o.paid !== !!n.paid) add("paid", String(!!o.paid), String(!!n.paid));
+    if (!!o.confirmed !== !!n.confirmed) add("confirmed", String(!!o.confirmed), String(!!n.confirmed));
+  };
   return {
     async init() {
       try { db = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) { db = null; }
@@ -164,10 +188,15 @@ function localStore() {
     async deleteMatch(id) { db.matches = db.matches.filter(m => m.id !== id); db.assignments = db.assignments.filter(a => a.match_id !== id); save(); },
     async upsertAssignment(row) {
       const i = db.assignments.findIndex(a => a.match_id === row.match_id && a.card === row.card);
+      log(i < 0 ? null : db.assignments[i], row);
       if (i < 0) db.assignments.push(row); else db.assignments[i] = row; save();
     },
-    async deleteAssignment(mid, card) { db.assignments = db.assignments.filter(a => !(a.match_id === mid && a.card === card)); save(); },
-    async setMeta(k, v) { db.meta[k] = v; save(); }
+    async deleteAssignment(mid, card) {
+      const old = db.assignments.find(a => a.match_id === mid && a.card === card); if (old) log(old, null);
+      db.assignments = db.assignments.filter(a => !(a.match_id === mid && a.card === card)); save();
+    },
+    async setMeta(k, v) { db.meta[k] = v; save(); },
+    async loadHistory(n) { return structuredClone((db.history || []).slice(-n).reverse()); }
   };
 }
 
@@ -397,10 +426,17 @@ function rmHTML(m, c, asLink) {
   return `<button type="button" class="${asLink ? "rm-link" : "rm"}${sure ? " sure" : ""}" data-act="rmextra" data-id="${esc(m.id)}" data-card="${esc(c.id)}" title="${esc(t)}" aria-label="${esc(t)}">${txt}</button>`;
 }
 
+// „zuletzt geändert von …“ (nur wenn bekannt)
+function byInfo(m, c) {
+  const a = asgOf(m.id, c.id);
+  return a?.updated_by && a.updated_at ? { who: a.updated_by, when: stamp(a.updated_at) } : null;
+}
 function slotHTML(m, c, past) {
   const { ctrl, dot, pay, hit } = slotParts(m, c, past);
   const rm = c.optional ? rmHTML(m, c, true) : "";
-  return `<div class="slot${hit}"><div class="lbl">${esc(c.label)}${rm}</div>${ctrl}${dot}${pay}</div>`;
+  const b = byInfo(m, c);
+  const by = b ? `<small class="by" title="zuletzt geändert von ${esc(b.who)}, ${esc(b.when)}">${esc(b.who)} · ${esc(b.when)}</small>` : "";
+  return `<div class="slot${hit}"><div class="lbl">${esc(c.label)}${by}${rm}</div>${ctrl}${dot}${pay}</div>`;
 }
 
 function legendHTML() {
@@ -428,7 +464,9 @@ function matrixHTML(list, past) {
       if (c.optional && !state.asg.has(key(m.id, c.id))) return `<td class="cell"></td>`;
       const { ctrl, dot, pay, hit } = slotParts(m, c, past);
       const rm = c.optional ? rmHTML(m, c, false) : "";
-      return `<td class="cell${hit}"><div class="cellbox${c.optional ? " opt" : ""}">${ctrl}<span class="marks">${dot}${pay}</span>${rm}</div></td>`;
+      const b = byInfo(m, c);
+      const tip = b ? ` title="zuletzt geändert von ${esc(b.who)}, ${esc(b.when)}"` : "";
+      return `<td class="cell${hit}"${tip}><div class="cellbox${c.optional ? " opt" : ""}">${ctrl}<span class="marks">${dot}${pay}</span>${rm}</div></td>`;
     }).join("");
     const ownEmpty = CARDS.some(c => c.owner && !personOf(m.id, c.id));
     const nz = nextZusatz(m.id);
@@ -541,7 +579,32 @@ function renderStats() {
     html += `<div class="open-pay"><div><b>${esc(a.person)}</b>${c.zusatz ? "" : ` → ${esc(c.payee)}`}<small>${WD[p.dow]} ${ddmm(p)} ${esc(m.opponent)} · ${c.owner ? "Karte " : ""}${esc(c.label)}</small></div>
       ${payHTML(k, a, c)}</div>`;
   }
-  return html + "</section></div>";
+  html += `</section></div><section class="hist-sec"><h2 class="section-title">Verlauf</h2>
+    <ol id="hist" class="hist">${state.histHTML || `<li class="muted">Wird geladen …</li>`}</ol></section>`;
+  return html;
+}
+
+/* ---------- Verlauf ---------- */
+const HIST_N = 60;
+function histRow(h) {
+  const m = state.matches.find(x => x.id === h.match_id), c = CARD[h.card];
+  const game = m ? `${esc(m.opponent)} ${ddmm(berlinParts(kickoffOf(m)))}` : "gelöschtes Spiel";
+  const card = c ? `${c.owner ? "Karte " : ""}${esc(c.label)}` : esc(h.card);
+  const o = esc(h.old_value), n = esc(h.new_value);
+  let what;
+  if (h.field === "person") what = !h.old_value ? `trägt <b>${n}</b> ein` : !h.new_value ? `entfernt <b>${o}</b>` : `ändert ${o} → <b>${n}</b>`;
+  else if (h.field === "paid") what = h.new_value === "true" ? "markiert als bezahlt" : "nimmt „bezahlt“ zurück";
+  else if (h.field === "confirmed") what = h.new_value === "true" ? "markiert als abgesprochen" : "nimmt „abgesprochen“ zurück";
+  else what = esc(h.field);
+  return `<li><span class="when">${esc(stamp(h.at))}</span><span class="what"><b class="who">${esc(h.by_name || "Unbekannt")}</b> ${what}<small>${game} · ${card}</small></span></li>`;
+}
+async function loadHistory() {
+  if (!store?.loadHistory) return;
+  try {
+    const rows = await store.loadHistory(HIST_N);
+    state.histHTML = rows.length ? rows.map(histRow).join("") : `<li class="muted">Noch keine Änderungen protokolliert.</li>`;
+  } catch (e) { console.error(e); state.histHTML = `<li class="muted">Verlauf konnte nicht geladen werden.</li>`; }
+  const el = document.getElementById("hist"); if (el) el.innerHTML = state.histHTML;
 }
 
 function renderSeasonSelect() {
@@ -556,6 +619,7 @@ function render() {
   document.querySelectorAll(".tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === state.tab)));
   $("#view").className = state.tab === "stats" ? "is-stats" : (wide.matches ? "is-matrix" : "is-list");
   $("#view").innerHTML = state.tab === "stats" ? renderStats() : renderList(state.tab === "past");
+  if (state.tab === "stats") loadHistory();
   const ls = state.meta.last_sync;
   $("#sync-info").textContent = ls ? `Spielplan zuletzt abgeglichen: ${new Intl.DateTimeFormat("de-DE", { timeZone: TZ, dateStyle: "short", timeStyle: "short" }).format(new Date(ls))}` : "Spielplan noch nicht abgeglichen";
   const g = document.querySelector("input.guest"); if (g) g.focus();
@@ -573,27 +637,27 @@ async function saveAssignment(k, person) {
       return;
     }
     const same = cur && cur.person === person;
-    const row = { match_id: mid, card, person, paid: same ? !!cur.paid : false, confirmed: same ? !!cur.confirmed : false, updated_at: nowISO() };
+    const row = { match_id: mid, card, person, paid: same ? !!cur.paid : false, confirmed: same ? !!cur.confirmed : false, updated_at: nowISO(), updated_by: state.me };
     state.asg.set(k, row); render();
     await store.upsertAssignment(row);
   } catch (e) { failed(e); }
 }
 async function toggleField(k, field) {
   const cur = state.asg.get(k); if (!cur || !["paid", "confirmed"].includes(field)) return;
-  const row = { ...cur, [field]: !cur[field], updated_at: nowISO() };
+  const row = { ...cur, [field]: !cur[field], updated_at: nowISO(), updated_by: state.me };
   state.asg.set(k, row); render();
   try { await store.upsertAssignment(row); } catch (e) { failed(e); }
 }
 async function fillOwn(mid) {
   state.open.add(mid);
-  const rows = CARDS.filter(c => c.owner && !personOf(mid, c.id)).map(c => ({ match_id: mid, card: c.id, person: c.owner, paid: false, confirmed: false, updated_at: nowISO() }));
+  const rows = CARDS.filter(c => c.owner && !personOf(mid, c.id)).map(c => ({ match_id: mid, card: c.id, person: c.owner, paid: false, confirmed: false, updated_at: nowISO(), updated_by: state.me }));
   rows.forEach(r => state.asg.set(key(mid, r.card), r)); render();
   try { for (const r of rows) await store.upsertAssignment(r); } catch (e) { failed(e); }
 }
 async function addExtra(mid, card) {
   const c = CARD[card]; if (!c?.optional || state.asg.has(key(mid, card))) return;
   state.open.add(mid);
-  const row = { match_id: mid, card, person: null, paid: false, confirmed: false, updated_at: nowISO() };
+  const row = { match_id: mid, card, person: null, paid: false, confirmed: false, updated_at: nowISO(), updated_by: state.me };
   state.asg.set(key(mid, card), row); render();
   try { await store.upsertAssignment(row); } catch (e) { failed(e); }
 }
@@ -646,6 +710,18 @@ function openModal(m) {
 }
 function closeModal() { $("#modal").hidden = true; }
 
+// „Wer bist du?“ – wird pro Gerät gespeichert, kein Passwort
+function openWhoModal() {
+  $("#modal-title").textContent = "Wer bist du?";
+  const form = $("#modal-form");
+  form.dataset.id = "";
+  form.innerHTML = `<p class="muted" style="margin:-6px 0 14px">Damit alle sehen, wer etwas eingetragen oder geändert hat. Wird nur auf diesem Gerät gespeichert, ändern jederzeit über ⋯.</p>
+    <div class="who-grid">${PEOPLE.map(n => `<button type="button" class="btn${n === state.me ? " primary" : ""}" data-act="who" data-name="${esc(n)}">${esc(n)}</button>`).join("")}</div>
+    <div class="modal-actions"><button type="button" class="btn ghost" data-act="cancel">${state.me ? "Abbrechen" : "Später"}</button></div>`;
+  $("#modal").hidden = false;
+  form.querySelector("button")?.focus();
+}
+
 async function submitModal(e) {
   e.preventDefault();
   const form = e.target, id = form.dataset.id, fd = new FormData(form);
@@ -677,9 +753,10 @@ async function submitModal(e) {
   } catch (err) { failed(err); closeModal(); }
 }
 
-async function modalAction(act) {
+async function modalAction(act, name) {
   const id = $("#modal-form").dataset.id;
   if (act === "cancel") return closeModal();
+  if (act === "who") { setMe(name); closeModal(); toast(`Hallo ${name}!`); return render(); }
   try {
     if (act === "del") {
       const form = $("#modal-form"), b = form.querySelector('[data-act="del"]');
@@ -745,7 +822,9 @@ function bind() {
   $("#btn-sync").addEventListener("click", () => { menu.hidden = true; toast("Spielplan wird abgeglichen …"); sync(true); });
   $("#btn-logout").addEventListener("click", async () => { menu.hidden = true; await store.logout(); if (DEMO) return toast("Im Demo-Modus gibt es kein Login"); showLogin(); });
   $("#modal-form").addEventListener("submit", submitModal);
-  $("#modal-form").addEventListener("click", e => { const b = e.target.closest("button[data-act]"); if (b) modalAction(b.dataset.act); });
+  $("#modal-form").addEventListener("click", e => { const b = e.target.closest("button[data-act]"); if (b) modalAction(b.dataset.act, b.dataset.name); });
+  $("#btn-me").textContent = meLabel();
+  $("#btn-me").addEventListener("click", () => { menu.hidden = true; openWhoModal(); });
   $("#modal").addEventListener("click", e => { if (e.target.id === "modal") closeModal(); });
   document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#modal").hidden) closeModal(); });
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refresh(); });
@@ -770,6 +849,7 @@ async function startApp() {
   catch (e) { if (isAuthError(e)) return showLogin(); toast("Daten konnten nicht geladen werden"); console.error(e); }
   render();
   sync(false);
+  if (!state.me) openWhoModal();
 }
 
 async function boot() {
