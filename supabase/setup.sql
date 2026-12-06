@@ -58,3 +58,78 @@ revoke all on public.matches, public.assignments, public.meta from anon;
 create or replace function public.ping() returns text
 language sql stable as $$ select 'ok'::text $$;
 grant execute on function public.ping() to anon, authenticated;
+
+-- Erweiterung Dez. 2026: „geändert von“ und Verlauf (löscht keine Daten)
+
+alter table public.assignments add column if not exists updated_by text;
+
+create table if not exists public.history (
+  id        bigint generated always as identity primary key,
+  at        timestamptz not null default now(),
+  by_name   text,          -- wer (laut Gerät), null = unbekannt
+  match_id  text,
+  card      text,
+  field     text not null, -- 'person' | 'paid' | 'confirmed'
+  old_value text,
+  new_value text
+);
+alter table public.history enable row level security;
+drop policy if exists gruppe_lesen on public.history;
+create policy gruppe_lesen on public.history for select to authenticated using (true);
+grant select on public.history to authenticated;
+revoke all on public.history from anon;
+
+-- Name aus der Kopfzeile x-dk-user, die die App bei jeder Anfrage mitschickt
+create or replace function public.dk_who() returns text
+language sql stable as $$
+  select nullif(left(coalesce(nullif(current_setting('request.headers', true), '')::json ->> 'x-dk-user', ''), 40), '')
+$$;
+
+create or replace function public.dk_set_updated_by() returns trigger
+language plpgsql as $$
+begin
+  new.updated_by := coalesce(public.dk_who(), new.updated_by);
+  return new;
+end $$;
+
+create or replace function public.dk_log_assignment() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  who text := public.dk_who();
+begin
+  if tg_op = 'INSERT' then
+    if new.person is not null then
+      insert into history (by_name, match_id, card, field, old_value, new_value)
+      values (coalesce(who, new.updated_by), new.match_id, new.card, 'person', null, new.person);
+    end if;
+  elsif tg_op = 'UPDATE' then
+    -- Personenwechsel allein protokollieren (die App setzt dabei €/abgesprochen zurück)
+    if new.person is distinct from old.person then
+      insert into history (by_name, match_id, card, field, old_value, new_value)
+      values (coalesce(who, new.updated_by), new.match_id, new.card, 'person', old.person, new.person);
+    else
+      if new.paid is distinct from old.paid then
+        insert into history (by_name, match_id, card, field, old_value, new_value)
+        values (coalesce(who, new.updated_by), new.match_id, new.card, 'paid', old.paid::text, new.paid::text);
+      end if;
+      if new.confirmed is distinct from old.confirmed then
+        insert into history (by_name, match_id, card, field, old_value, new_value)
+        values (coalesce(who, new.updated_by), new.match_id, new.card, 'confirmed', old.confirmed::text, new.confirmed::text);
+      end if;
+    end if;
+  else -- DELETE
+    if old.person is not null then
+      insert into history (by_name, match_id, card, field, old_value, new_value)
+      values (who, old.match_id, old.card, 'person', old.person, null);
+    end if;
+  end if;
+  return null;
+end $$;
+revoke all on function public.dk_log_assignment() from public, anon, authenticated;
+
+drop trigger if exists dk_updated_by on public.assignments;
+create trigger dk_updated_by before insert or update on public.assignments
+  for each row execute function public.dk_set_updated_by();
+drop trigger if exists dk_log on public.assignments;
+create trigger dk_log after insert or update or delete on public.assignments
+  for each row execute function public.dk_log_assignment();
