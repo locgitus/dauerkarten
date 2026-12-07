@@ -38,7 +38,7 @@ const COMP = { BL: "Bundesliga", DFB: "DFB-Pokal", CL: "Champions League", SONST
 const COMP_SHORT = { BL: "Bundesliga", DFB: "Pokal", CL: "CL", SONST: "Sonstiges" };
 
 const state = {
-  matches: [], asg: new Map(), meta: {},
+  matches: [], asg: new Map(), meta: {}, card: [],
   tab: "next", person: null, season: null,
   open: new Set(), closed: new Set(), guestEdit: null, rmSure: null, syncing: false,
   me: (() => { try { return localStorage.getItem("dk-me") || null; } catch (e) { return null; } })()
@@ -143,10 +143,10 @@ function supabaseStore() {
     async login(pw) { const { error } = await sb.auth.signInWithPassword({ email: CFG.loginEmail, password: pw }); if (error) throw error; },
     async logout() { await sb.auth.signOut(); },
     async loadAll() {
-      const [m, a, k] = await Promise.all([
-        sb.from("matches").select("*"), sb.from("assignments").select("*"), sb.from("meta").select("*")
+      const [m, a, k, t] = await Promise.all([
+        sb.from("matches").select("*"), sb.from("assignments").select("*"), sb.from("meta").select("*"), sb.from("card_tx").select("*")
       ]);
-      return { matches: check(m), assignments: check(a), meta: Object.fromEntries(check(k).map(x => [x.key, x.value])) };
+      return { matches: check(m), assignments: check(a), meta: Object.fromEntries(check(k).map(x => [x.key, x.value])), card: t.error ? [] : t.data }; // Crypto-Card optional
     },
     async upsertMatches(rows) { if (rows.length) check(await sb.from("matches").upsert(rows, { onConflict: "id" })); },
     async updateMatch(id, patch) { check(await sb.from("matches").update(patch).eq("id", id)); },
@@ -154,7 +154,11 @@ function supabaseStore() {
     async upsertAssignment(row) { check(await sb.from("assignments").upsert(row, { onConflict: "match_id,card" })); },
     async deleteAssignment(mid, card) { check(await sb.from("assignments").delete().eq("match_id", mid).eq("card", card)); },
     async setMeta(k, value) { check(await sb.from("meta").upsert({ key: k, value }, { onConflict: "key" })); },
-    async loadHistory(n) { return check(await sb.from("history").select("*").order("at", { ascending: false }).limit(n)); }
+    async loadHistory(n) { return check(await sb.from("history").select("*").order("at", { ascending: false }).limit(n)); },
+    // Crypto-Card: Buchungen
+    async insertTx(row) { return check(await sb.from("card_tx").insert(row).select().single()); },
+    async updateTx(id, patch) { check(await sb.from("card_tx").update(patch).eq("id", id)); },
+    async deleteTx(id) { check(await sb.from("card_tx").delete().eq("id", id)); }
   };
 }
 
@@ -176,10 +180,14 @@ function localStore() {
     async init() {
       try { db = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) { db = null; }
       if (!db) { db = demoSeed(); save(); }
+      if (!db.card) { db.card = cardSeed(db.matches); save(); }
     },
     async session() { return true; },
     async login() {}, async logout() {},
-    async loadAll() { return structuredClone({ matches: db.matches, assignments: db.assignments, meta: db.meta }); },
+    async loadAll() { return structuredClone({ matches: db.matches, assignments: db.assignments, meta: db.meta, card: db.card }); },
+    async insertTx(row) { const r = { ...row, id: Date.now(), updated_by: state.me }; db.card.push(r); save(); return structuredClone(r); },
+    async updateTx(id, patch) { const r = db.card.find(x => x.id === id); if (r) Object.assign(r, patch, { updated_by: state.me }); save(); },
+    async deleteTx(id) { db.card = db.card.filter(x => x.id !== id); save(); },
     async upsertMatches(rows) {
       for (const r of rows) { const i = db.matches.findIndex(m => m.id === r.id); if (i < 0) db.matches.push({ hidden: false, kickoff_manual: null, ...r }); else db.matches[i] = { ...db.matches[i], ...r }; }
       save();
@@ -198,6 +206,24 @@ function localStore() {
     async setMeta(k, v) { db.meta[k] = v; save(); },
     async loadHistory(n) { return structuredClone((db.history || []).slice(-n).reverse()); }
   };
+}
+
+function cardSeed(matches) {
+  const mid = (opp, comp) => matches.find(m => m.opponent === opp && m.competition === comp && m.season === 2026)?.id || null;
+  const L = [
+    ["2026-08-28", "in", 13, null, null, "Startguthaben vor dem HSV-Spiel"],
+    ["2026-08-29", "out", 27.5, "Hamburger SV", "BL"], ["2026-08-29", "out", 27.5, "Hamburger SV", "BL"],
+    ["2026-08-30", "in", 88, null, null, "Einzahlung"], ["2026-08-30", "in", 88, null, null, "Einzahlung"],
+    ["2026-08-30", "in", 88, null, null, "Einzahlung"], ["2026-08-30", "in", 88, null, null, "Einzahlung"],
+    ["2026-09-12", "out", 33, "SC Paderborn 07", "BL"], ["2026-09-12", "out", 27.5, "SC Paderborn 07", "BL"],
+    ["2026-10-12", "out", 27.5, "SV Werder Bremen", "BL"], ["2026-10-12", "out", 5.5, "SV Werder Bremen", "BL"],
+    ["2026-10-26", "out", 11, "Eintracht Frankfurt", "BL"], ["2026-10-26", "out", 22, "Eintracht Frankfurt", "BL"],
+    ["2026-10-29", "out", 22, "SV Werder Bremen", "DFB"], ["2026-10-29", "out", 16.5, "SV Werder Bremen", "DFB"],
+    ["2026-11-04", "out", 16.5, "Real Betis", "CL"],
+    ["2026-11-07", "out", 27.5, "SV 07 Elversberg", "BL"], ["2026-11-07", "out", 21.7, "SV 07 Elversberg", "BL"],
+    ["2026-11-29", "out", 22, "Bayer 04 Leverkusen", "BL"], ["2026-12-01", "out", 11, "Bayer 04 Leverkusen", "BL"]
+  ];
+  return L.map(([day, kind, amount, opp, comp, note], i) => ({ id: i + 1, day, kind, amount, match_id: opp ? mid(opp, comp) : null, note: note || null, updated_by: null }));
 }
 
 function demoSeed() {
@@ -332,6 +358,7 @@ async function reload() {
   state.matches = d.matches;
   state.asg = new Map(d.assignments.map(a => [key(a.match_id, a.card), a]));
   state.meta = d.meta || {};
+  state.card = d.card || [];
 }
 
 function seasonMatches() {
@@ -510,7 +537,7 @@ function matchHTML(m, i, past) {
 
 function renderFilter() {
   const el = $("#filter");
-  if (state.tab === "stats") { el.hidden = true; return; }
+  if (state.tab === "stats" || state.tab === "card") { el.hidden = true; return; }
   el.hidden = false;
   el.innerHTML = [null, ...PEOPLE].map(p =>
     `<button type="button" data-person="${esc(p || "")}" aria-pressed="${state.person === p}">${p ? esc(p) : "Alle"}</button>`).join("");
@@ -584,6 +611,114 @@ function renderStats() {
   return html;
 }
 
+/* ---------- Crypto-Card ---------- */
+const eur = n => (Math.round(n * 100) / 100).toLocaleString("de-DE", { style: "currency", currency: "EUR" });
+const dayOf = iso => { const p = berlinParts(iso); return `${p.y}-${pad(p.m)}-${pad(p.d)}`; };
+const dayLabel = d => { const [y, m, dd] = d.split("-").map(Number); return `${WD[new Date(Date.UTC(y, m - 1, dd)).getUTCDay()]} ${pad(dd)}.${pad(m)}.`; };
+const todayISO = () => dayOf(nowISO());
+const matchLabel = m => `${esc(m.opponent)}${m.competition !== "BL" ? ` <small>(${esc(COMP_SHORT[m.competition] || m.competition)})</small>` : ""}`;
+// letztes Heimspiel am oder vor dem Buchungstag (Vorschlag für die Zuordnung)
+function autoMatch(day) {
+  const ms = state.matches.filter(m => !m.hidden && dayOf(kickoffOf(m)) <= day)
+    .sort((a, b) => Date.parse(kickoffOf(b)) - Date.parse(kickoffOf(a)));
+  return ms[0] || null;
+}
+function cardTxs() {
+  return state.card.filter(t => seasonOf(t.day + "T12:00:00Z") === state.season)
+    .sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : (a.kind === b.kind ? a.id - b.id : (a.kind === "in" ? -1 : 1)));
+}
+// Ausgaben je Spiel + Guthaben danach (Einzahlungen bis zum letzten Buchungstag des Spiels)
+function cardGroups(txs) {
+  const g = new Map();
+  for (const t of txs) if (t.kind === "out") {
+    const m = t.match_id && state.matches.find(x => x.id === t.match_id);
+    const k = m ? m.id : "d:" + t.day;
+    if (!g.has(k)) g.set(k, { key: k, m, sort: m ? dayOf(kickoffOf(m)) : t.day, last: t.day, spent: 0, n: 0 });
+    const x = g.get(k); x.spent += +t.amount; x.n++; if (t.day > x.last) x.last = t.day;
+  }
+  const list = [...g.values()].sort((a, b) => a.sort < b.sort ? -1 : a.sort > b.sort ? 1 : 0);
+  let out = 0;
+  for (const x of list) {
+    out += x.spent;
+    const inn = txs.filter(t => t.kind === "in" && t.day <= x.last).reduce((s, t) => s + +t.amount, 0);
+    x.balance = inn - out;
+  }
+  return list;
+}
+function niceStep(range) {
+  const raw = range / 5, p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
+}
+// Balken = Ausgaben je Spiel, Linie = Guthaben danach – eine gemeinsame €-Achse
+function cardChart(groups) {
+  if (!groups.length) return `<p class="empty" style="padding:16px">Noch keine Ausgaben eingetragen.</p>`;
+  // Breite = echte Pixelbreite, damit Schrift am Handy lesbar bleibt
+  const W = Math.round(Math.max(300, Math.min(1100, ($("#view")?.clientWidth || 720) - 24))), H = W < 520 ? 240 : 280, L = 52, R = 14, T = 18, B = 34;
+  const vals = groups.flatMap(g => [g.spent, g.balance]);
+  let lo = Math.min(0, ...vals), hi = Math.max(0, ...vals);
+  const step = niceStep(hi - lo || 10);
+  lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step; if (hi === lo) hi = lo + step;
+  const y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  const bw = (W - L - R) / groups.length, x = i => L + bw * i + bw / 2;
+  const barW = Math.max(6, Math.min(34, bw * 0.5));
+  const every = Math.max(1, Math.ceil(40 / bw)); // Datumsbeschriftung ausdünnen, wenn es eng wird
+  let svg = `<svg class="cc-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Ausgaben je Spiel und Guthaben danach">`;
+  for (let v = lo; v <= hi + 1e-9; v += step) {
+    const yy = y(v).toFixed(1);
+    svg += `<line class="cc-grid${Math.abs(v) < 1e-9 ? " zero" : ""}" x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}"/><text class="cc-ax" x="${L - 8}" y="${yy}" text-anchor="end" dominant-baseline="middle">${Math.round(v)} €</text>`;
+  }
+  groups.forEach((g, i) => {
+    const y0 = y(0), y1 = y(g.spent), h = Math.max(1, y0 - y1), bx = x(i) - barW / 2, r = Math.min(4, h, barW / 2);
+    // Balken mit abgerundetem oberen Ende, an der Nulllinie verankert
+    svg += `<path class="cc-bar" d="M${bx},${y0} V${y1 + r} Q${bx},${y1} ${bx + r},${y1} H${bx + barW - r} Q${bx + barW},${y1} ${bx + barW},${y1 + r} V${y0} Z"/>`;
+    const lab = g.m ? ddmm(berlinParts(kickoffOf(g.m))) : dayLabel(g.key.slice(2)).slice(3);
+    if ((groups.length - 1 - i) % every === 0) svg += `<text class="cc-ax" x="${x(i)}" y="${H - B + 18}" text-anchor="middle">${lab}</text>`;
+  });
+  const pts = groups.map((g, i) => `${x(i).toFixed(1)},${y(g.balance).toFixed(1)}`).join(" ");
+  svg += `<polyline class="cc-line" points="${pts}"/>`;
+  groups.forEach((g, i) => { svg += `<circle class="cc-dot" cx="${x(i)}" cy="${y(g.balance)}" r="4.5"/>`; });
+  const lg = groups[groups.length - 1], li = groups.length - 1;
+  svg += `<text class="cc-lbl" x="${Math.min(x(li), W - R - 4)}" y="${y(lg.balance) - 12}" text-anchor="${li ? "end" : "start"}">${eur(lg.balance)}</text>`;
+  // unsichtbare Trefferflächen für Tooltip (Hover/Tippen)
+  groups.forEach((g, i) => {
+    const t = `${g.m ? `${g.m.opponent} ${ddmm(berlinParts(kickoffOf(g.m)))}` : `ohne Spiel ${dayLabel(g.key.slice(2))}`}|Ausgaben ${eur(g.spent)}|Guthaben danach ${eur(g.balance)}`;
+    svg += `<rect class="cc-hit" x="${L + bw * i}" y="${T}" width="${bw}" height="${H - T - B}" data-tip="${esc(t)}"/>`;
+  });
+  svg += `</svg>`;
+  return `<div class="cc-chart"><div class="cc-legend"><span><i class="sw bar"></i>Ausgaben je Spiel</span><span><i class="sw line"></i>Guthaben danach</span></div>${svg}<div class="cc-tip" hidden></div></div>`;
+}
+function renderCard() {
+  const txs = cardTxs();
+  const inn = txs.filter(t => t.kind === "in").reduce((a, t) => a + +t.amount, 0);
+  const out = txs.filter(t => t.kind === "out").reduce((a, t) => a + +t.amount, 0);
+  const bal = inn - out, groups = cardGroups(txs);
+  let html = `<div class="cc-actions"><button type="button" class="btn primary" data-act="tx-new" data-kind="out">＋ Abbuchung</button><button type="button" class="btn" data-act="tx-new" data-kind="in">＋ Einzahlung</button></div>
+  <div class="stat-grid cc-tiles">
+    <div class="stat"><h3>Guthaben aktuell</h3><div class="big${bal < 0 ? " neg" : ""}">${eur(bal)}</div><p>Stand nach allen Buchungen dieser Saison</p></div>
+    <div class="stat"><h3>Eingezahlt (Haben)</h3><div class="big">${eur(inn)}</div><p>${txs.filter(t => t.kind === "in").length} Gutschriften (inkl. Startguthaben)</p></div>
+    <div class="stat"><h3>Ausgegeben (Soll)</h3><div class="big">${eur(out)}</div><p>${txs.filter(t => t.kind === "out").length} Abbuchungen</p></div>
+    <div class="stat"><h3>Durchschnitt je Spiel</h3><div class="big">${groups.length ? eur(out / groups.length) : "–"}</div><p>über ${groups.length} ${groups.length === 1 ? "Spiel" : "Spiele"}${groups.length ? ` · min. ${eur(Math.min(...groups.map(g => g.spent)))} · max. ${eur(Math.max(...groups.map(g => g.spent)))}` : ""}</p></div>
+  </div>
+  <h2 class="section-title">Ausgaben und Guthaben je Spiel</h2>${cardChart(groups)}`;
+  if (groups.length) {
+    html += `<table class="tbl cc-tbl"><thead><tr><th>Spiel</th><th class="n">ausgegeben</th><th class="n">Guthaben danach</th></tr></thead><tbody>${
+      [...groups].reverse().map(g => `<tr><td>${g.m ? `${ddmm(berlinParts(kickoffOf(g.m)))} ${matchLabel(g.m)}` : `${dayLabel(g.key.slice(2))} <small>(ohne Spiel)</small>`}</td><td class="n">${eur(g.spent)}</td><td class="n${g.balance < 0 ? " neg" : ""}">${eur(g.balance)}</td></tr>`).join("")
+    }</tbody></table>`;
+  }
+  // Kontoauszug, neueste oben, mit laufendem Saldo
+  let run = 0; const rows = txs.map(t => { run += t.kind === "in" ? +t.amount : -t.amount; return { t, saldo: run }; }).reverse();
+  html += `<h2 class="section-title">Buchungen</h2>`;
+  if (!rows.length) html += `<p class="empty" style="padding:16px">Noch keine Buchungen.</p>`;
+  else html += `<table class="tbl cc-book"><thead><tr><th>Datum</th><th>Buchung</th><th class="n">Soll</th><th class="n">Haben</th><th class="n">Saldo</th><th></th></tr></thead><tbody>${
+    rows.map(({ t, saldo }) => {
+      const m = t.match_id && state.matches.find(x => x.id === t.match_id);
+      const what = t.kind === "in" ? esc(t.note || "Einzahlung") : `${m ? matchLabel(m) : "ohne Spiel"}${t.note ? ` <small>· ${esc(t.note)}</small>` : ""}`;
+      return `<tr><td class="d">${dayLabel(t.day)}</td><td>${what}</td><td class="n">${t.kind === "out" ? eur(+t.amount) : ""}</td><td class="n">${t.kind === "in" ? eur(+t.amount) : ""}</td><td class="n${saldo < 0 ? " neg" : ""}">${eur(saldo)}</td><td class="e"><button type="button" class="edit" data-act="tx-edit" data-id="${esc(t.id)}" aria-label="Buchung bearbeiten" title="Buchung bearbeiten">✎</button></td></tr>`;
+    }).join("")
+  }</tbody></table>`;
+  return html;
+}
+
 /* ---------- Verlauf ---------- */
 const HIST_N = 60;
 function histRow(h) {
@@ -617,8 +752,8 @@ function render() {
   renderSeasonSelect();
   renderFilter();
   document.querySelectorAll(".tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === state.tab)));
-  $("#view").className = state.tab === "stats" ? "is-stats" : (wide.matches ? "is-matrix" : "is-list");
-  $("#view").innerHTML = state.tab === "stats" ? renderStats() : renderList(state.tab === "past");
+  $("#view").className = state.tab === "stats" ? "is-stats" : state.tab === "card" ? "is-stats is-card" : (wide.matches ? "is-matrix" : "is-list");
+  $("#view").innerHTML = state.tab === "stats" ? renderStats() : state.tab === "card" ? renderCard() : renderList(state.tab === "past");
   if (state.tab === "stats") loadHistory();
   const ls = state.meta.last_sync;
   $("#sync-info").textContent = ls ? `Spielplan zuletzt abgeglichen: ${new Intl.DateTimeFormat("de-DE", { timeZone: TZ, dateStyle: "short", timeStyle: "short" }).format(new Date(ls))}` : "Spielplan noch nicht abgeglichen";
@@ -704,17 +839,56 @@ function openModal(m) {
   if (m && !manual && m.kickoff_manual) f += `<button type="button" class="btn left" data-act="reset">Zeit zurücksetzen</button>`;
   f += `<button type="button" class="btn ghost" data-act="cancel">Abbrechen</button><button type="submit" class="btn primary">Speichern</button></div>`;
   const form = $("#modal-form");
-  form.innerHTML = f; form.dataset.id = m?.id || "";
+  form.innerHTML = f; form.dataset.id = m?.id || ""; form.dataset.mode = "";
   $("#modal").hidden = false;
   form.querySelector("input,select")?.focus();
 }
 function closeModal() { $("#modal").hidden = true; }
 
+// Crypto-Card: Buchung anlegen / bearbeiten
+function openTxModal(kind, tx) {
+  kind = tx ? tx.kind : kind;
+  const out = kind === "out", day = tx?.day || todayISO();
+  $("#modal-title").textContent = `${out ? "Abbuchung" : "Einzahlung"} ${tx ? "bearbeiten" : "eintragen"}`;
+  const ms = state.matches.filter(m => !m.hidden && m.season === state.season).sort((a, b) => Date.parse(kickoffOf(a)) - Date.parse(kickoffOf(b)));
+  const sel = tx ? tx.match_id : autoMatch(day)?.id;
+  const opts = [`<option value="">– kein Spiel –</option>`, ...ms.map(m => {
+    const p = berlinParts(kickoffOf(m));
+    return `<option value="${esc(m.id)}"${m.id === sel ? " selected" : ""}>${WD[p.dow]} ${ddmm(p)} ${esc(m.opponent)}${m.competition !== "BL" ? ` (${esc(COMP_SHORT[m.competition] || m.competition)})` : ""}</option>`;
+  })].join("");
+  const amt = tx ? Number(tx.amount).toFixed(2).replace(".", ",") : "";
+  let f = `<label class="field"><span>Datum</span><input type="date" name="day" required value="${esc(day)}"></label>
+    <label class="field"><span>Betrag in €</span><input name="amount" required inputmode="decimal" autocomplete="off" placeholder="z. B. 27,50" value="${esc(amt)}"></label>`;
+  if (out) f += `<label class="field"><span>Spiel (Vorschlag: letztes Heimspiel bis zum Datum)</span><select name="match_id"${tx ? ' data-touched="1"' : ""}>${opts}</select></label>`;
+  f += `<label class="field"><span>Notiz (optional)</span><input name="note" autocomplete="off" value="${esc(tx?.note || "")}"></label>
+    <div class="modal-actions">${tx ? `<button type="button" class="btn danger left" data-act="tx-del">Löschen</button>` : ""}<button type="button" class="btn ghost" data-act="cancel">Abbrechen</button><button type="submit" class="btn primary">Speichern</button></div>`;
+  const form = $("#modal-form");
+  form.innerHTML = f; form.dataset.id = tx ? String(tx.id) : ""; form.dataset.mode = "tx"; form.dataset.kind = kind;
+  $("#modal").hidden = false;
+  form.querySelector('[name="amount"]').focus();
+}
+const parseEUR = v => {
+  v = String(v || "").trim().replace(/\s|€/g, "");
+  if (v.includes(",")) v = v.replace(/\./g, "").replace(",", ".");
+  const n = Math.round(parseFloat(v) * 100) / 100;
+  return isFinite(n) && n > 0 ? n : null;
+};
+async function submitTx(form) {
+  const fd = new FormData(form), id = form.dataset.id, kind = form.dataset.kind;
+  const amount = parseEUR(fd.get("amount")), day = String(fd.get("day") || "");
+  if (!amount || !day) return toast("Datum und Betrag angeben");
+  const row = { day, kind, amount, match_id: kind === "out" ? (fd.get("match_id") || null) : null, note: String(fd.get("note") || "").trim() || null, updated_at: nowISO(), updated_by: state.me };
+  try {
+    if (id) await store.updateTx(isNaN(+id) ? id : +id, row); else await store.insertTx(row);
+    closeModal(); await reload(); render(); toast("Gespeichert");
+  } catch (err) { failed(err); closeModal(); }
+}
+
 // „Wer bist du?“ – wird pro Gerät gespeichert, kein Passwort
 function openWhoModal() {
   $("#modal-title").textContent = "Wer bist du?";
   const form = $("#modal-form");
-  form.dataset.id = "";
+  form.dataset.id = ""; form.dataset.mode = "";
   form.innerHTML = `<p class="muted" style="margin:-6px 0 14px">Damit alle sehen, wer etwas eingetragen oder geändert hat. Wird nur auf diesem Gerät gespeichert, ändern jederzeit über ⋯.</p>
     <div class="who-grid">${PEOPLE.map(n => `<button type="button" class="btn${n === state.me ? " primary" : ""}" data-act="who" data-name="${esc(n)}">${esc(n)}</button>`).join("")}</div>
     <div class="modal-actions"><button type="button" class="btn ghost" data-act="cancel">${state.me ? "Abbrechen" : "Später"}</button></div>`;
@@ -724,6 +898,7 @@ function openWhoModal() {
 
 async function submitModal(e) {
   e.preventDefault();
+  if (e.target.dataset.mode === "tx") return submitTx(e.target);
   const form = e.target, id = form.dataset.id, fd = new FormData(form);
   const m = state.matches.find(x => x.id === id);
   const date = fd.get("date"), time = fd.get("time");
@@ -757,6 +932,13 @@ async function modalAction(act, name) {
   const id = $("#modal-form").dataset.id;
   if (act === "cancel") return closeModal();
   if (act === "who") { setMe(name); closeModal(); toast(`Hallo ${name}!`); return render(); }
+  if (act === "tx-del") {
+    const b = $("#modal-form").querySelector('[data-act="tx-del"]');
+    if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Wirklich löschen?"; return; }
+    try { await store.deleteTx(isNaN(+id) ? id : +id); closeModal(); await reload(); render(); toast("Gelöscht"); }
+    catch (err) { failed(err); closeModal(); }
+    return;
+  }
   try {
     if (act === "del") {
       const form = $("#modal-form"), b = form.querySelector('[data-act="del"]');
@@ -800,6 +982,23 @@ function bind() {
     if (act === "own") return fillOwn(id);
     if (act === "extra") return addExtra(id, b.dataset.card || "extra");
     if (act === "rmextra") return removeExtra(id, b.dataset.card || "extra");
+    if (act === "tx-new") return openTxModal(b.dataset.kind, null);
+    if (act === "tx-edit") return openTxModal(null, state.card.find(t => String(t.id) === id));
+  });
+  // Tooltip der Crypto-Card-Grafik (Maus und Tippen)
+  const showTip = hit => {
+    const box = hit.closest(".cc-chart"), tip = box?.querySelector(".cc-tip"); if (!tip) return;
+    const [a, b2, c] = hit.dataset.tip.split("|");
+    tip.innerHTML = `<b>${esc(a)}</b><span>${esc(b2)}</span><span>${esc(c)}</span>`;
+    tip.hidden = false;
+    const r = hit.getBoundingClientRect(), br = box.getBoundingClientRect();
+    tip.style.left = Math.max(4, Math.min(br.width - tip.offsetWidth - 4, r.left - br.left + r.width / 2 - tip.offsetWidth / 2)) + "px";
+    box.querySelectorAll(".cc-hit.on").forEach(x => x.classList.remove("on")); hit.classList.add("on");
+  };
+  $("#view").addEventListener("pointerover", e => { const h = e.target.closest?.(".cc-hit"); if (h) showTip(h); });
+  $("#view").addEventListener("pointerout", e => {
+    const h = e.target.closest?.(".cc-hit"); if (!h || e.pointerType === "touch") return;
+    const tip = h.closest(".cc-chart")?.querySelector(".cc-tip"); if (tip) tip.hidden = true; h.classList.remove("on");
   });
   $("#view").addEventListener("toggle", e => {
     const d = e.target; if (!d.matches?.("details.match")) return;
@@ -822,6 +1021,14 @@ function bind() {
   $("#btn-sync").addEventListener("click", () => { menu.hidden = true; toast("Spielplan wird abgeglichen …"); sync(true); });
   $("#btn-logout").addEventListener("click", async () => { menu.hidden = true; await store.logout(); if (DEMO) return toast("Im Demo-Modus gibt es kein Login"); showLogin(); });
   $("#modal-form").addEventListener("submit", submitModal);
+  let rz; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { if (state.tab === "card" && $("#modal").hidden) render(); }, 200); });
+  $("#modal-form").addEventListener("change", e => {
+    const f = e.currentTarget;
+    if (f.dataset.mode !== "tx") return;
+    const sel = f.querySelector('select[name="match_id"]'); if (!sel) return;
+    if (e.target === sel) { sel.dataset.touched = "1"; return; }
+    if (e.target.name === "day" && !sel.dataset.touched) { const m = autoMatch(e.target.value); sel.value = m && [...sel.options].some(o => o.value === m.id) ? m.id : ""; }
+  });
   $("#modal-form").addEventListener("click", e => { const b = e.target.closest("button[data-act]"); if (b) modalAction(b.dataset.act, b.dataset.name); });
   $("#btn-me").textContent = meLabel();
   $("#btn-me").addEventListener("click", () => { menu.hidden = true; openWhoModal(); });
