@@ -133,3 +133,26 @@ create trigger dk_updated_by before insert or update on public.assignments
 drop trigger if exists dk_log on public.assignments;
 create trigger dk_log after insert or update or delete on public.assignments
   for each row execute function public.dk_log_assignment();
+
+-- Erweiterung Dez. 2026: Crypto-Card (Buchungen) – löscht keine Daten
+
+create table if not exists public.card_tx (
+  id         bigint generated always as identity primary key,
+  day        date not null,                                -- Buchungstag
+  kind       text not null check (kind in ('in','out')),   -- in = Einzahlung/Gutschrift, out = Abbuchung
+  amount     numeric(10,2) not null check (amount > 0),
+  match_id   text references public.matches(id) on delete set null,  -- zugeordnetes Spiel (nur Abbuchungen)
+  note       text,
+  updated_at timestamptz not null default now(),
+  updated_by text
+);
+alter table public.card_tx enable row level security;
+drop policy if exists gruppe on public.card_tx;
+create policy gruppe on public.card_tx for all to authenticated using (true) with check (true);
+grant select, insert, update, delete on public.card_tx to authenticated;
+revoke all on public.card_tx from anon;
+
+-- „geändert von“ wie bei den Karten (Funktion stammt aus der Verlauf-Erweiterung)
+drop trigger if exists dk_card_updated_by on public.card_tx;
+create trigger dk_card_updated_by before insert or update on public.card_tx
+  for each row execute function public.dk_set_updated_by();
