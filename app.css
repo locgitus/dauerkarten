@@ -292,3 +292,44 @@ table.tbl{width:100%;border-collapse:collapse;font-size:15px;background:var(--ca
 .hist .when{color:var(--muted);font-size:12px;padding-top:2px;white-space:nowrap}
 .hist .what small{display:block;color:var(--muted);font-size:12px}
 .hist .who{color:var(--ink)}
+
+/* Crypto-Card: Kacheln, Grafik (Balken = Ausgaben je Spiel, Linie = Guthaben), Tabellen */
+.tabs button{white-space:nowrap}
+@media (max-width:480px){.tabs{gap:2px}.tabs button{flex:1 1 auto;font-size:15px;padding:0 3px}}
+.cc-actions{display:flex;gap:10px;flex-wrap:wrap;margin:4px 0 14px}
+.big.neg,.tbl td.neg{color:var(--red)}
+.tbl small{color:var(--muted);font-size:12px}
+.cc-tiles{margin-bottom:4px}
+@media (min-width:900px){.cc-tiles{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.cc-chart{position:relative;background:var(--card);border-radius:var(--radius);padding:12px 12px 6px;margin-bottom:12px;box-shadow:0 1px 0 var(--line);
+  --s-out:light-dark(#f2a600,#d28e05);--s-bal:light-dark(#257de0,#338ced)}
+.cc-legend{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;font-size:13px;color:var(--muted);margin:0 0 4px 4px}
+.cc-legend span{display:inline-flex;align-items:center}
+.cc-legend .sw{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px}
+.cc-legend .sw.bar{background:var(--s-out)}
+.cc-legend .sw.line{width:16px;height:3px;border-radius:2px;background:var(--s-bal)}
+.cc-svg{display:block;width:100%;height:auto;overflow:visible}
+.cc-grid{stroke:var(--line);stroke-width:1}
+.cc-grid.zero{stroke:var(--muted)}
+.cc-ax{fill:var(--muted);font:500 12px Barlow,sans-serif}
+.cc-bar{fill:var(--s-out)}
+.cc-line{fill:none;stroke:var(--s-bal);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.cc-dot{fill:var(--s-bal);stroke:var(--card);stroke-width:2}
+.cc-lbl{fill:var(--ink);font:700 13px Barlow,sans-serif}
+.cc-hit{fill:transparent;cursor:pointer}
+.cc-hit.on{fill:var(--ink);fill-opacity:.06}
+.cc-tip{position:absolute;top:36px;pointer-events:none;background:var(--ink);color:var(--card);padding:6px 10px;border-radius:8px;font-size:13px;line-height:1.35;display:grid;white-space:nowrap;box-shadow:0 4px 14px #0003;z-index:2}
+.cc-tip[hidden]{display:none}
+.cc-tbl{margin-bottom:8px}
+.cc-book td.d{white-space:nowrap}
+.cc-book td.e{width:44px;padding:2px 6px;text-align:right}
+.cc-book .edit{width:34px;height:34px;border:1px solid var(--line);border-radius:8px;background:none;cursor:pointer;color:var(--muted)}
+@media (max-width:560px){
+  .cc-book,.cc-tbl{font-size:13px}
+  .cc-book th,.cc-book td,.cc-tbl th,.cc-tbl td{padding:8px 5px}
+  .cc-tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .cc-tiles .stat{padding:10px}
+  .cc-tiles h3{font-size:13px;margin:0}
+  .cc-tiles .big{font-size:21px;margin-top:4px}
+  .cc-tiles p{display:none}
+}
